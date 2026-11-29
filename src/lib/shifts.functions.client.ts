@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { db, type CachedShift } from "@/lib/db";
 import { ensureOnlineBackendSession, getOfflineAuthState, isNetworkLikeError } from "@/lib/offline-auth";
 import { v4 as uuidv4 } from "uuid";
+import { getShiftSummary } from "@/lib/shift-summary";
 
 async function currentUserId(): Promise<string> {
   const { data } = await supabase.auth.getSession();
@@ -18,10 +19,7 @@ async function localOpenShift(userId: string): Promise<CachedShift | undefined> 
 }
 
 async function localCashSales(userId: string, startedAt: string): Promise<number> {
-  const sales = await db.pendingSales.toArray();
-  return sales
-    .filter((sale) => sale.cashier_id === userId && sale.created_at >= startedAt)
-    .reduce((sum, sale) => sum + Number(sale.cash_amount ?? 0), 0);
+  return (await getShiftSummary(userId, startedAt, true)).cash;
 }
 
 function cacheRemoteShift(row: any, synced = 1): CachedShift {
@@ -151,12 +149,7 @@ export const endShift = async ({ data }: { data: { closing_cash_actual: number }
     });
     return { closed: true, id: localOpen.id, expected, actual, diff };
   }
-  const { data: sales } = await supabase
-    .from("sales")
-    .select("cash_amount")
-    .eq("cashier_id", userId)
-    .gte("created_at", (open as any).started_at);
-  const cashSales = (sales ?? []).reduce((s, x: any) => s + Number(x.cash_amount ?? 0), 0);
+  const cashSales = (await getShiftSummary(userId, open.started_at)).cash;
   const opening = Number((open as any).opening_cash ?? 0);
   const expected = opening + cashSales;
   const actual = Number(data.closing_cash_actual) || 0;
@@ -212,12 +205,7 @@ export const getExpectedCash = async () => {
     const opening = Number(cachedOpen.opening_cash ?? 0);
     return { expected: opening + cashSales, opening, cashSales };
   }
-  const { data: sales } = await supabase
-    .from("sales")
-    .select("cash_amount")
-    .eq("cashier_id", userId)
-    .gte("created_at", (open as any).started_at);
-  const cashSales = (sales ?? []).reduce((s, x: any) => s + Number(x.cash_amount ?? 0), 0);
+  const cashSales = (await getShiftSummary(userId, open.started_at)).cash;
   const opening = Number((open as any).opening_cash ?? 0);
   return { expected: opening + cashSales, opening, cashSales };
 };

@@ -16,8 +16,10 @@ export async function queueSaleOffline(payload: Omit<PendingSale, "client_uuid" 
     synced: 0,
     attempts: 0,
   };
-  await db.pendingSales.put(sale);
-  await cachePendingSale(sale);
+  await db.transaction("rw", [db.pendingSales, db.sales, db.saleItems, db.authUsers], async () => {
+    await db.pendingSales.put(sale);
+    await cachePendingSale(sale);
+  });
   return client_uuid;
 }
 
@@ -120,7 +122,7 @@ export async function syncEverything(): Promise<{ synced: number; failed: number
 
 export function startAutoSync(intervalMs = 15000) {
   if (typeof window === "undefined") return () => {};
-  const tick = () => void syncEverything();
+  const tick = () => { if (navigator.onLine) void syncEverything().catch(() => {}); };
   const id = window.setInterval(tick, intervalMs);
   const online = () => tick();
   window.addEventListener("online", online);

@@ -8,3 +8,7 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+- Keep voucher splitting and shift aggregation in the browser-safe payment-totals module so POS, exports and local/remote summaries share financial rules.
+- Confirm payment after durable local receipt storage and synchronize in the background so network latency never blocks the cashier.
+- Cashier shift controls use the offline-capable client shift service on web and packaged apps so unsent receipts are included at closing.

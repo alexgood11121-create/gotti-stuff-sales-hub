@@ -29,7 +29,8 @@ import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { startShift, endShift, getMyOpenShift, getExpectedCash } from "@/lib/shifts.functions";
+import { startShift, endShift, getMyOpenShift } from "@/lib/shifts.functions.client";
+import { formatUZS } from "@/lib/format";
 import { clearOfflineAuth } from "@/lib/offline-auth";
 import { getShiftSummary, type ShiftSummary } from "@/lib/shift-summary";
 import { 
@@ -301,6 +302,48 @@ function ShiftControl({
   const [summary, setSummary] = useState<ShiftSummary | null>(null);
   const [cupRows, setCupRows] = useState<CupUsageRow[]>([]);
   const [cupCounts, setCupCounts] = useState<Record<string, string>>({});
+  const [closeLoading, setCloseLoading] = useState(false);
+  const [closeError, setCloseError] = useState("");
+
+  useEffect(() => {
+    if (!closeDlg || !openShift || !user) return;
+    let cancelled = false;
+    const shift = openShift;
+    const userId = user.id;
+    const show = (s: ShiftSummary, opening: number) => {
+      if (cancelled) return;
+      setSummary(s);
+      setExpected({ opening, cashSales: s.cash, expected: opening + s.cash });
+    };
+    setCloseLoading(true);
+    setCloseError("");
+    void (async () => {
+      try {
+        const [local, cachedShift] = await Promise.all([getShiftSummary(userId, shift.started_at, true), db.shifts.get(shift.id)]);
+        if (cachedShift) show(local, cachedShift.opening_cash);
+        if (navigator.onLine) {
+          const [fresh, remoteShift] = await Promise.all([getShiftSummary(userId, shift.started_at), getMyOpenShift()]);
+          if (!remoteShift || remoteShift.id !== shift.id) throw new Error("Смена изменилась. Откройте итоги заново.");
+          show(fresh, Number(remoteShift.opening_cash ?? 0));
+        } else if (!cachedShift) throw new Error("Нет сохранённых данных смены на устройстве");
+      } catch (error) {
+        if (!cancelled) setCloseError(error instanceof Error ? error.message : "Не удалось загрузить итоги");
+      } finally { if (!cancelled) setCloseLoading(false); }
+    })();
+    void (async () => {
+      try {
+        const localRows = await buildCupRows({ shiftId: shift.id, cashierId: userId, startedAt: shift.started_at });
+        if (!cancelled) {
+          setCupRows(localRows);
+          setCupCounts(Object.fromEntries(localRows.map((r) => [r.cup.id, r.counted != null ? String(r.counted) : ""])));
+        }
+        await Promise.all([refreshCupTypes(), refreshShiftCups(shift.id)]);
+        const rows = await buildCupRows({ shiftId: shift.id, cashierId: userId, startedAt: shift.started_at });
+        if (!cancelled) setCupRows(rows);
+      } catch { /* Local cup counts remain usable. */ }
+    })();
+    return () => { cancelled = true; };
+  }, [closeDlg, openShift?.id, user?.id]);
 
   const mins = openShift
     ? Math.max(0, Math.floor((Date.now() - new Date(openShift.started_at).getTime()) / 60000))
@@ -323,27 +366,14 @@ function ShiftControl({
         variant={openShift ? "destructive" : "default"}
         className="w-full h-8 text-xs"
         disabled={busy}
-        onClick={async () => {
+        onClick={() => {
           if (openShift) {
-            try {
-              const e = await getExpectedCash();
-              setExpected(e);
-              setActual(String(e.expected));
-            } catch { setExpected(null); setActual(""); }
-            try { setSummary(user?.id ? await getShiftSummary(user.id, openShift.started_at) : null); } catch { setSummary(null); }
-            try {
-              if (openShift) {
-                await refreshCupTypes();
-                await refreshShiftCups(openShift.id);
-                const rows = await buildCupRows({
-                  shiftId: openShift.id,
-                  cashierId: user?.id ?? null,
-                  startedAt: openShift.started_at,
-                });
-                setCupRows(rows);
-                setCupCounts(Object.fromEntries(rows.map((r) => [r.cup.id, r.counted != null ? String(r.counted) : ""])));
-              }
-            } catch { setCupRows([]); }
+            setExpected(null);
+            setSummary(null);
+            setActual("");
+            setCupRows([]);
+            setCloseLoading(true);
+            setCloseError("");
             setCloseDlg(true);
           } else {
             setOpening("0");
@@ -392,9 +422,26 @@ function ShiftControl({
       </Dialog>
 
       <Dialog open={closeDlg} onOpenChange={setCloseDlg}>
-        <DialogContent className="sm:max-w-sm">
+        <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader><DialogTitle>Закрытие смены</DialogTitle></DialogHeader>
-          <div className="space-y-3 text-sm">
+          <div className="space-y-4 text-sm">
+            {openShift && <div className="text-muted-foreground">{new Date(openShift.started_at).toLocaleString("ru-RU")} · {h}ч {m}м{summary ? ` · ${summary.count} чеков` : ""}</div>}
+            {closeLoading && <div role="status" className="text-muted-foreground">Обновление итогов…</div>}
+            {closeError && <div role="alert" className="text-destructive">{closeError}</div>}
+            {summary && <section className="space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {[
+                  { label: "Наличные", amount: summary.cash },
+                  { label: "Пластик", amount: summary.card },
+                  { label: "Ваучеры", amount: summary.company },
+                  { label: "Долги", amount: summary.debt },
+                ].map((item) => <div key={item.label} className="border-b-2 border-border py-2 min-w-0">
+                  <div className="text-muted-foreground">{item.label}</div>
+                  <div className="font-bold text-lg break-words">{formatUZS(item.amount)}</div>
+                </div>)}
+              </div>
+              <div className="flex justify-between gap-3 font-semibold text-lg border-b border-border pb-3"><span>Все продажи смены</span><span className="text-right">{formatUZS(summary.total)}</span></div>
+            </section>}
             {expected && (
               <div className="space-y-1 rounded-md bg-muted/40 p-3">
                 <div className="flex justify-between"><span>Остаток при открытии</span><span>{expected.opening.toLocaleString()}</span></div>
@@ -402,33 +449,26 @@ function ShiftControl({
                 <div className="flex justify-between font-semibold border-t border-border pt-1"><span>Ожидается в кассе</span><span>{expected.expected.toLocaleString()}</span></div>
               </div>
             )}
-            {summary && (
-              <div className="space-y-1 rounded-md bg-muted/40 p-3 text-sm">
-                {summary.companies.length > 0 && (
-                  <>
-                    <div className="font-semibold">Компании (не в кассе)</div>
-                    {summary.companies.map((c, i) => (
-                      <div key={i} className="flex justify-between gap-2">
-                        <span className="truncate">{c.company}{c.employee ? ` · ${c.employee}` : ""}{c.extra > 0 ? ` (+доплата ${c.extra.toLocaleString()})` : ""}</span>
-                        <span>{c.companyAmount.toLocaleString()}</span>
-                      </div>
-                    ))}
-                  </>
-                )}
-                <div className="flex justify-between border-t border-border pt-1"><span>Наличные</span><span>{summary.cash.toLocaleString()}</span></div>
-                <div className="flex justify-between"><span>Карта</span><span>{summary.card.toLocaleString()}</span></div>
-                <div className="flex justify-between"><span>Компании (безнал)</span><span>{summary.company.toLocaleString()}</span></div>
-                <div className="flex justify-between font-semibold border-t border-border pt-1"><span>Общий итог смены</span><span>{summary.total.toLocaleString()}</span></div>
+            {summary && <div className="text-muted-foreground">Пластик, ваучеры и долги не добавляются в наличные кассы.</div>}
+            {summary && summary.companies.length > 0 && <details className="border-b border-border pb-3" open>
+              <summary className="cursor-pointer font-semibold">Ваучеры сотрудников · {formatUZS(summary.company)}</summary>
+              <div className="divide-y divide-border max-h-52 overflow-y-auto mt-2">
+                {summary.companies.map((c, i) => <div key={`${c.at}-${i}`} className="py-2 space-y-1">
+                  <div className="flex justify-between gap-3"><span className="min-w-0 break-words font-medium">{c.employee} · {c.company}</span><span className="shrink-0">{formatUZS(c.companyAmount)}</span></div>
+                  <div className="text-xs text-muted-foreground">{new Date(c.at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })} · Ваучер не в кассе</div>
+                  {c.extra > 0 && <div className="text-xs">Доплата: {c.cash > 0 ? `${formatUZS(c.cash)} наличными` : ""}{c.card > 0 ? `${formatUZS(c.card)} пластиком` : ""}</div>}
+                </div>)}
               </div>
-            )}
+            </details>}
             <div>
-              <Label>Фактически в кассе</Label>
+              <Label htmlFor="closing-cash">Пересчитанные наличные в кассе</Label>
               <Input
+                id="closing-cash"
                 type="number"
                 inputMode="numeric"
                 value={actual}
                 onChange={(e) => setActual(e.target.value)}
-                autoFocus
+                placeholder="Введите фактическую сумму наличных"
                 className="h-12 text-lg"
               />
             </div>
@@ -474,10 +514,10 @@ function ShiftControl({
             <Button
               variant="destructive"
               className="w-full h-11"
-              disabled={busy}
+              disabled={busy || closeLoading || !!closeError || !expected || actual === ""}
               onClick={async () => {
                 const v = Number(actual);
-                if (Number.isNaN(v) || v < 0) { toast.error("Введите сумму"); return; }
+                if (actual === "" || !Number.isFinite(v) || v < 0) { toast.error("Введите сумму"); return; }
                 setBusy(true);
                 try {
                   if (openShift && cupRows.length) {
@@ -496,7 +536,7 @@ function ShiftControl({
                   toast.error(e.message ?? "Ошибка");
                 } finally { setBusy(false); }
               }}
-            >Закрыть смену</Button>
+            >{busy ? "Закрытие…" : "Подтвердить и закрыть смену"}</Button>
           </div>
         </DialogContent>
       </Dialog>

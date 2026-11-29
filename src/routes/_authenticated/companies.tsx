@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Building2, Plus, Trash2, UserPlus, FileSpreadsheet, Check } from "lucide-react";
 import { useAuth } from "@/lib/auth-hooks";
 import { formatUZS } from "@/lib/format";
-import * as XLSX from "xlsx";
+import { companyPart, VOUCHER_LIMIT } from "@/lib/payment-totals";
 
 export const Route = createFileRoute("/_authenticated/companies")({
   ssr: false,
@@ -52,9 +52,9 @@ function CompaniesPage() {
   useEffect(() => { loadSales(); }, [sel, month]);
 
   const company = list.find((c) => c.id === sel);
-  const comp = (s: SaleRow) => Math.max(0, Number(s.total) - Number(s.cash_amount ?? 0) - Number(s.card_amount ?? 0));
+  const comp = (s: SaleRow) => companyPart({ ...s, payment_method: "company" });
   async function saveLimit(v: number) {
-    if (!sel || !(v >= 0)) return;
+    if (!sel || !Number.isFinite(v) || v < 0 || v > VOUCHER_LIMIT) { toast.error("Лимит должен быть от 0 до 30 000"); return; }
     const { error } = await db.from("companies").update({ employee_limit: v }).eq("id", sel);
     if (error) return toast.error(error.message);
     toast.success("Лимит сохранён"); load();
@@ -92,7 +92,8 @@ function CompaniesPage() {
     if (error) return toast.error(error.message);
     toast.success("Отмечено как оплачено"); loadSales();
   }
-  function exportXlsx() {
+  async function exportXlsx() {
+    const XLSX = await import("xlsx");
     const rows: any[] = sales.slice().reverse().map((s) => {
       const d = new Date(s.created_at);
       return {
@@ -138,7 +139,7 @@ function CompaniesPage() {
               {isAdmin && (
                 <div className="flex items-center gap-2 text-sm">
                   <span className="text-muted-foreground">Лимит на человека (за чек):</span>
-                  <Input key={company.id + company.employee_limit} type="number" defaultValue={company.employee_limit ?? 30000} className="w-32 h-9" onBlur={(e) => { const v = Number(e.target.value); if (v !== Number(company.employee_limit)) saveLimit(v); }} />
+                  <Input key={company.id + company.employee_limit} type="number" min={0} max={VOUCHER_LIMIT} defaultValue={Math.min(company.employee_limit ?? VOUCHER_LIMIT, VOUCHER_LIMIT)} className="w-32 h-9" onBlur={(e) => { const v = Number(e.target.value); if (v !== Number(company.employee_limit)) saveLimit(v); }} />
                 </div>
               )}
               {isAdmin && (

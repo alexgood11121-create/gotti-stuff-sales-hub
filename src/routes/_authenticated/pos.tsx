@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { db, type CachedProduct, type CachedCategory } from "@/lib/db";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { parkTicket, unparkTicket, deleteParked } from "@/lib/parked";
 import type { ParkedTicket } from "@/lib/db";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { voucherPayment, VOUCHER_LIMIT } from "@/lib/payment-totals";
 
 export const Route = createFileRoute("/_authenticated/pos")({
   ssr: false,
@@ -39,6 +40,7 @@ function POSPage() {
   const [cat, setCat] = useState<string | "all">("all");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [payOpen, setPayOpen] = useState(false);
+  const [voucherOpen, setVoucherOpen] = useState(false);
   const [freeItemOpen, setFreeItemOpen] = useState(false);
   const [freeReceiptOpen, setFreeReceiptOpen] = useState(false);
 
@@ -51,12 +53,16 @@ function POSPage() {
         supabase.from("categories").select("*"),
       ]);
       if (prods) {
-        await db.products.clear();
-        await db.products.bulkPut(prods as any);
+        await db.transaction("rw", db.products, async () => {
+          await db.products.clear();
+          await db.products.bulkPut(prods as any);
+        });
       }
       if (cats) {
-        await db.categories.clear();
-        await db.categories.bulkPut(cats as any);
+        await db.transaction("rw", db.categories, async () => {
+          await db.categories.clear();
+          await db.categories.bulkPut(cats as any);
+        });
       }
     })();
   }, [online]);
@@ -306,7 +312,10 @@ function POSPage() {
             </Popover>
           </div>
           <Button variant="outline" className="w-full" onClick={clearCart} disabled={!cart.length}>Очистить</Button>
-          <Button className="w-full h-14 text-lg font-bold" onClick={() => setPayOpen(true)} disabled={!cart.length}>
+          <Button variant="outline" className="w-full h-11" onClick={() => { setVoucherOpen(true); setPayOpen(true); }} disabled={!cart.length}>
+            <FileText className="w-4 h-4 mr-2" />Ваучер сотрудника
+          </Button>
+          <Button className="w-full h-14 text-lg font-bold" onClick={() => { setVoucherOpen(false); setPayOpen(true); }} disabled={!cart.length}>
             ОПЛАТИТЬ {formatUZS(total)}
           </Button>
         </div>
@@ -331,10 +340,11 @@ function POSPage() {
 
       <PayDialog
         open={payOpen}
-        onOpenChange={setPayOpen}
+        onOpenChange={(v) => { setPayOpen(v); if (!v) setVoucherOpen(false); }}
+        initialMethod={voucherOpen ? "company" : "cash"}
         total={total}
         cart={cart}
-        onSuccess={() => { clearCart(); setPayOpen(false); }}
+        onSuccess={() => { clearCart(); setPayOpen(false); setVoucherOpen(false); }}
         cashierId={user?.id}
         branchId={profile?.branch_id ?? null}
       />
@@ -363,7 +373,7 @@ function POSPage() {
 }
 
 function PayDialog({
-  open, onOpenChange, total, cart, onSuccess, cashierId, branchId,
+  open, onOpenChange, total, cart, onSuccess, cashierId, branchId, initialMethod,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -372,6 +382,7 @@ function PayDialog({
   onSuccess: () => void;
   cashierId?: string;
   branchId: string | null;
+  initialMethod: "cash" | "company";
 }) {
   const [method, setMethod] = useState<"cash" | "card" | "mixed" | "debt" | "company">("cash");
   const [cash, setCash] = useState<string>("");
@@ -384,10 +395,11 @@ function PayDialog({
   const [extraMethod, setExtraMethod] = useState<"cash" | "card">("cash");
   const companies = useCompanies(open);
   const [busy, setBusy] = useState(false);
+  const paying = useRef(false);
 
   useEffect(() => {
     if (open) {
-      setMethod("cash");
+      setMethod(initialMethod);
       setCash(String(total));
       setCard("");
       setDebtor("");
@@ -397,12 +409,12 @@ function PayDialog({
       setExtra("");
       setExtraMethod("cash");
     }
-  }, [open, total]);
+  }, [open, total, initialMethod]);
 
   // Лимит компании на один чек: всё что выше — доплачивает сотрудник
   useEffect(() => {
     if (method !== "company" || !companyId) return;
-    const lim = companies.find((c) => c.id === companyId)?.limit ?? 30000;
+    const lim = Math.min(VOUCHER_LIMIT, companies.find((c) => c.id === companyId)?.limit ?? VOUCHER_LIMIT);
     const over = Math.max(0, total - lim);
     setExtra(over > 0 ? String(over) : "");
   }, [method, companyId, total, companies]);
@@ -428,9 +440,9 @@ function PayDialog({
   }
   else if (method === "company") {
     // Компания платит картой (безнал); сотрудник может доплатить из своего кармана
-    const ex = Math.min(Math.max(0, Number(extra) || 0), total);
-    cashPaid = extraMethod === "cash" ? ex : 0;
-    cardPaid = extraMethod === "card" ? ex : 0;
+    const split = voucherPayment(total, Number(extra), extraMethod, companies.find((c) => c.id === companyId)?.limit ?? VOUCHER_LIMIT);
+    cashPaid = split.cash;
+    cardPaid = split.card;
     given = total;
   }
   else {
@@ -446,13 +458,14 @@ function PayDialog({
   const insufficient = method === "mixed" || method === "debt" || method === "company" ? false : given < total - 0.01;
 
   async function pay() {
-    if (!cashierId) return;
+    if (!cashierId || paying.current) return;
     if (insufficient) { toast.error("Недостаточно средств"); return; }
     if (method === "debt" && !debtor.trim()) { toast.error("Укажите, кто должен"); return; }
     if (method === "company" && (!companyId || !employeeId)) { toast.error("Выберите компанию и сотрудника"); return; }
+    paying.current = true;
     setBusy(true);
     try {
-      const client_uuid = await queueSaleOffline({
+      await queueSaleOffline({
         branch_id: branchId,
         cashier_id: cashierId,
         total,
@@ -475,33 +488,30 @@ function PayDialog({
           total: l.qty * l.unit_price,
         })),
       });
-      const res = await syncPendingSales();
-      if (res.synced > 0) {
-        toast.success(`Чек оплачен${change > 0 ? `. Сдача: ${formatUZS(change)}` : ""}`);
-      } else {
-        toast.success(`Чек сохранён офлайн${change > 0 ? `. Сдача: ${formatUZS(change)}` : ""}`);
-      }
       onSuccess();
+      toast.success(`Чек сохранён${change > 0 ? `. Сдача: ${formatUZS(change)}` : ""}`);
+      void syncPendingSales().catch(() => { /* Receipt stays in the durable queue for automatic retry. */ });
     } catch (e: any) {
       toast.error(e.message);
     } finally {
+      paying.current = false;
       setBusy(false);
     }
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Оплата · {formatUZS(total)}</DialogTitle>
         </DialogHeader>
         <Tabs value={method} onValueChange={(v) => setMethod(v as any)}>
-          <TabsList className="grid grid-cols-5 w-full">
+          <TabsList className="flex flex-wrap h-auto w-full gap-1">
             <TabsTrigger value="cash">Наличные</TabsTrigger>
             <TabsTrigger value="card">Карта</TabsTrigger>
             <TabsTrigger value="mixed">Смешанная</TabsTrigger>
             <TabsTrigger value="debt">Долг</TabsTrigger>
-            <TabsTrigger value="company">Компания</TabsTrigger>
+            <TabsTrigger value="company">Ваучер</TabsTrigger>
           </TabsList>
         </Tabs>
         <div className="space-y-3 pt-2">
@@ -526,14 +536,14 @@ function PayDialog({
                 </>
               )}
               <div className="rounded-md border border-border p-2 space-y-2">
-                <label className="text-sm font-semibold">Остаток платит сотрудник: {formatUZS(Math.min(Math.max(0, Number(extra) || 0), total))}</label>
-                <Input type="number" inputMode="numeric" value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="0" className="h-11 text-lg" />
+                <Label htmlFor="voucher-extra">Доплата сотрудника: {formatUZS(cashPaid + cardPaid)}</Label>
+                <Input id="voucher-extra" type="number" inputMode="numeric" min={Math.max(0, total - Math.min(VOUCHER_LIMIT, companies.find((c) => c.id === companyId)?.limit ?? VOUCHER_LIMIT))} max={total} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="0" className="h-11 text-lg" />
                 <div className="grid grid-cols-2 gap-2">
-                  <Button type="button" variant={extraMethod === "cash" ? "default" : "outline"} className="h-12 text-base" onClick={() => setExtraMethod("cash")}>💵 Наличные</Button>
-                  <Button type="button" variant={extraMethod === "card" ? "default" : "outline"} className="h-12 text-base" onClick={() => setExtraMethod("card")}>💳 Пластик</Button>
+                  <Button type="button" aria-pressed={extraMethod === "cash"} variant={extraMethod === "cash" ? "default" : "outline"} className="h-12 text-base" onClick={() => setExtraMethod("cash")}>Наличные</Button>
+                  <Button type="button" aria-pressed={extraMethod === "card"} variant={extraMethod === "card" ? "default" : "outline"} className="h-12 text-base" onClick={() => setExtraMethod("card")}>Пластик</Button>
                 </div>
-                <div className="text-xs text-muted-foreground">Лимит компании на человека: {formatUZS(companies.find((c) => c.id === companyId)?.limit ?? 30000)}</div>
-                <div className="flex justify-between text-sm"><span>На компанию (карта)</span><span className="font-semibold">{formatUZS(companyAmount)}</span></div>
+                <div className="text-xs text-muted-foreground">Лимит ваучера: {formatUZS(Math.min(VOUCHER_LIMIT, companies.find((c) => c.id === companyId)?.limit ?? VOUCHER_LIMIT))}</div>
+                <div className="flex justify-between text-sm"><span>Ваучер компании</span><span className="font-semibold">{formatUZS(companyAmount)}</span></div>
               </div>
             </div>
           )}
@@ -565,7 +575,10 @@ function PayDialog({
           )}
           <div className="bg-muted rounded-lg p-3 space-y-1 text-sm">
             <div className="flex justify-between"><span>К оплате:</span><span className="font-semibold">{formatUZS(total)}</span></div>
-            <div className="flex justify-between"><span>Внесено:</span><span className={insufficient ? "text-destructive font-semibold" : "font-semibold"}>{formatUZS(given)}</span></div>
+            {method === "company" ? <>
+              <div className="flex justify-between"><span>Ваучер:</span><span>{formatUZS(companyAmount)}</span></div>
+              <div className="flex justify-between"><span>Доплата · {extraMethod === "cash" ? "наличные" : "пластик"}:</span><span>{formatUZS(cashPaid + cardPaid)}</span></div>
+            </> : <div className="flex justify-between"><span>Внесено:</span><span className={insufficient ? "text-destructive font-semibold" : "font-semibold"}>{formatUZS(given)}</span></div>}
             {method === "cash" && change > 0 && (
               <div className="flex justify-between text-primary text-base pt-1 border-t border-border">
                 <span>Сдача:</span><span className="font-bold">{formatUZS(change)}</span>
@@ -578,8 +591,8 @@ function PayDialog({
             )}
             {insufficient && <div className="text-destructive text-xs">Недостаточно средств</div>}
           </div>
-          <Button className="w-full h-14 text-lg font-bold" onClick={pay} disabled={busy || insufficient}>
-            Подтвердить оплату
+          <Button className="w-full h-14 text-lg font-bold" onClick={pay} disabled={busy || insufficient || (method === "company" && (!companyId || !employeeId))}>
+            {busy ? "Сохранение…" : method === "company" ? "Пробить ваучер" : "Подтвердить оплату"}
           </Button>
         </div>
       </DialogContent>
