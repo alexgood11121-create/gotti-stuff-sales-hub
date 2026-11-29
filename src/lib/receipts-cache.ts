@@ -20,6 +20,8 @@ export async function cachePendingSale(sale: PendingSale) {
     branch_id: sale.branch_id,
     branch_name: null,
     pending: 1,
+    company_id: sale.company_id ?? null,
+    company_employee_id: sale.company_employee_id ?? null,
   };
   const items: CachedSaleItem[] = sale.items.map((it, i) => ({
     id: `pending:${sale.client_uuid}:${i}`,
@@ -55,7 +57,7 @@ export async function syncReceiptsCache(opts: { userId?: string | null; role?: s
 
     let q = supabase
       .from("sales")
-      .select("id,client_uuid,created_at,total,payment_method,cash_amount,card_amount,cashier_id,branch_id,branches(name)")
+      .select("id,client_uuid,created_at,total,payment_method,cash_amount,card_amount,cashier_id,branch_id,company_id,company_employee_id,status,branches(name)")
       .order("created_at", { ascending: false })
       .limit(100);
     if (opts.role === "cashier" && opts.userId) q = q.eq("cashier_id", opts.userId);
@@ -90,6 +92,9 @@ export async function syncReceiptsCache(opts: { userId?: string | null; role?: s
       branch_id: s.branch_id ?? null,
       branch_name: s.branches?.name ?? null,
       pending: 0,
+      company_id: s.company_id ?? null,
+      company_employee_id: s.company_employee_id ?? null,
+      status: s.status,
     }));
 
     const itemRows: CachedSaleItem[] = (items ?? []).map((it: any) => ({

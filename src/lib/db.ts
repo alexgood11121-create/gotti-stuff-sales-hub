@@ -161,6 +161,9 @@ export interface CachedSale {
   branch_id: string | null;
   branch_name: string | null;
   pending: number; // 1 = ещё не отправлен на сервер
+  company_id?: string | null;
+  company_employee_id?: string | null;
+  status?: string;
 }
 
 export interface CachedSaleItem {
