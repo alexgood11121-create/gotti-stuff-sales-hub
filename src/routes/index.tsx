@@ -1,7 +1,9 @@
+import { pageHead } from "@/lib/page-head";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth-hooks";
 
 export const Route = createFileRoute("/")({
+  head: () => pageHead("Касса и управление", "Продажи, смены и учёт товаров Gotti Stuff."),
   component: Index,
 });
 

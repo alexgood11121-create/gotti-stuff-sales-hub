@@ -38,11 +38,16 @@ export async function cachePendingSale(sale: PendingSale) {
   await db.saleItems.bulkPut(items);
 }
 
-export async function dropPendingSaleCache(clientUuid: string) {
+export async function markSaleCacheSynced(clientUuid: string, serverId: string) {
   const id = `pending:${clientUuid}`;
-  await db.sales.delete(id);
-  const items = await db.saleItems.where("sale_id").equals(id).primaryKeys();
-  if (items.length) await db.saleItems.bulkDelete(items as string[]);
+  await db.transaction("rw", db.sales, db.saleItems, async () => {
+    const row = await db.sales.get(id);
+    if (!row) return;
+    const items = await db.saleItems.where("sale_id").equals(id).toArray();
+    await db.sales.put({ ...row, id: serverId, pending: 0 });
+    await db.sales.delete(id);
+    await db.saleItems.bulkPut(items.map((item) => ({ ...item, sale_id: serverId })));
+  });
 }
 
 let syncing = false;
@@ -72,12 +77,13 @@ export async function syncReceiptsCache(opts: { userId?: string | null; role?: s
     }
 
     const ids = sales.map((s: any) => s.id);
-    const { data: items } = ids.length
+    const { data: items, error: itemsError } = ids.length
       ? await supabase
           .from("sale_items")
           .select("id,sale_id,product_id,product_name,variant_size,qty,unit_price,cost_price,total")
           .in("sale_id", ids)
-      : { data: [] as any[] };
+      : { data: [] as any[], error: null };
+    if (itemsError) return;
 
     const rows: CachedSale[] = sales.map((s: any) => ({
       id: s.id,
@@ -110,13 +116,14 @@ export async function syncReceiptsCache(opts: { userId?: string | null; role?: s
     }));
 
     await db.transaction("rw", db.sales, db.saleItems, async () => {
-      const oldServer = await db.sales.where("pending").equals(0).primaryKeys();
-      if (oldServer.length) {
-        await db.sales.bulkDelete(oldServer as string[]);
-        for (const sid of oldServer as string[]) {
-          const keys = await db.saleItems.where("sale_id").equals(sid).primaryKeys();
-          if (keys.length) await db.saleItems.bulkDelete(keys as string[]);
-        }
+      const receivedUuids = new Set(rows.map((row) => row.client_uuid));
+      const oldItems = await db.saleItems.where("sale_id").anyOf(ids).primaryKeys();
+      if (oldItems.length) await db.saleItems.bulkDelete(oldItems);
+      const duplicatePending = await db.sales.where("pending").equals(1).filter((sale) => receivedUuids.has(sale.client_uuid)).primaryKeys();
+      if (duplicatePending.length) {
+        await db.sales.bulkDelete(duplicatePending);
+        const keys = await db.saleItems.where("sale_id").anyOf(duplicatePending).primaryKeys();
+        if (keys.length) await db.saleItems.bulkDelete(keys);
       }
       await db.sales.bulkPut(rows);
       await db.saleItems.bulkPut(itemRows);

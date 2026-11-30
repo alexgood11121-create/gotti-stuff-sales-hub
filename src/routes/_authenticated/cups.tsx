@@ -1,3 +1,4 @@
+import { pageHead } from "@/lib/page-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -11,6 +12,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/cups")({
+  head: () => pageHead("Стаканы смены", "Выданные, использованные и оставшиеся стаканы Gotti Stuff."),
   ssr: false,
   component: CupsPage,
 });

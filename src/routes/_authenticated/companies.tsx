@@ -1,3 +1,4 @@
+import { pageHead } from "@/lib/page-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -12,7 +13,7 @@ import { companyPart, VOUCHER_LIMIT } from "@/lib/payment-totals";
 
 export const Route = createFileRoute("/_authenticated/companies")({
   ssr: false,
-  head: () => ({ meta: [{ title: "Компании — Gotti Stuff" }] }),
+  head: () => pageHead("Компании", "Компании, сотрудники и отчёты по ваучерам Gotti Stuff."),
   component: CompaniesPage,
 });
 

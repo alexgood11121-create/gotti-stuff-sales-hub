@@ -4,7 +4,7 @@ import { v4 as uuidv4 } from "uuid";
 import { ensureOnlineBackendSession } from "@/lib/offline-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { syncPendingStockMovements } from "@/lib/offline-ops";
-import { cachePendingSale, dropPendingSaleCache, syncReceiptsCache } from "@/lib/receipts-cache";
+import { cachePendingSale, markSaleCacheSynced, syncReceiptsCache } from "@/lib/receipts-cache";
 import { refreshCupTypes, syncPendingCupCounts } from "@/lib/cups";
 
 export async function queueSaleOffline(payload: Omit<PendingSale, "client_uuid" | "created_at" | "synced" | "attempts"> & { client_uuid?: string }) {
@@ -37,9 +37,10 @@ export async function syncPendingSales(): Promise<{ synced: number; failed: numb
     const pending = await db.pendingSales.where("synced").equals(0).toArray();
     for (const s of pending) {
       try {
-        await submitSale({
+        const result = await submitSale({
           data: {
             client_uuid: s.client_uuid,
+            created_at: s.created_at,
             total: s.total,
             cash_amount: s.cash_amount,
             card_amount: s.card_amount,
@@ -54,7 +55,7 @@ export async function syncPendingSales(): Promise<{ synced: number; failed: numb
           },
         });
         await db.pendingSales.update(s.client_uuid, { synced: 1 });
-        await dropPendingSaleCache(s.client_uuid);
+        await markSaleCacheSynced(s.client_uuid, result.id);
         synced++;
       } catch (e: any) {
         failed++;
@@ -105,6 +106,8 @@ export async function syncPendingShifts(): Promise<{ synced: number; failed: num
   return { synced, failed };
 }
 
+let lastCacheRefresh = 0;
+
 export async function syncEverything(): Promise<{ synced: number; failed: number }> {
   const [sales, movements, shifts, cups] = await Promise.all([
     syncPendingSales(),
@@ -112,8 +115,11 @@ export async function syncEverything(): Promise<{ synced: number; failed: number
     syncPendingShifts(),
     syncPendingCupCounts(),
   ]);
-  void syncReceiptsCache();
-  void refreshCupTypes();
+  if (sales.synced > 0 || Date.now() - lastCacheRefresh >= 60_000) {
+    lastCacheRefresh = Date.now();
+    void syncReceiptsCache();
+    void refreshCupTypes();
+  }
   return {
     synced: sales.synced + movements.synced + shifts.synced + cups.synced,
     failed: sales.failed + movements.failed + shifts.failed + cups.failed,

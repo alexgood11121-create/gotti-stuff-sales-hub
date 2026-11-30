@@ -1,3 +1,4 @@
+import { pageHead } from "@/lib/page-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { formatUZS } from "@/lib/format";
@@ -14,6 +15,7 @@ import { toast } from "sonner";
 import { updateSaleItem, deleteSaleItem, deleteSale } from "@/lib/sales.functions";
 
 export const Route = createFileRoute("/_authenticated/receipts")({
+  head: () => pageHead("Чеки", "История покупок и позиции чеков Gotti Stuff."),
   ssr: false,
   component: ReceiptsPage,
 });
@@ -34,7 +36,7 @@ function fmtTime(iso: string) {
 }
 
 function payLabel(m: string) {
-  return m === "cash" ? "Наличные" : m === "card" ? "Карта" : "Смешанная";
+  return ({ cash: "Наличные", card: "Пластик", mixed: "Смешанная", debt: "Долг", company: "Ваучер" } as Record<string, string>)[m] ?? m;
 }
 
 function ReceiptsPage() {

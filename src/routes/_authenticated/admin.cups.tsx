@@ -1,3 +1,4 @@
+import { pageHead } from "@/lib/page-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { CupSoda, Plus, Trash2, Save } from "lucide-react";
@@ -22,6 +23,7 @@ import {
 import type { CachedCupType } from "@/lib/db";
 
 export const Route = createFileRoute("/_authenticated/admin/cups")({
+  head: () => pageHead("Выдача стаканов", "Учёт типов стаканов и выдача сотрудникам Gotti Stuff."),
   ssr: false,
   component: AdminCupsPage,
 });

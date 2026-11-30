@@ -1,3 +1,4 @@
+import { pageHead } from "@/lib/page-head";
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -18,6 +19,7 @@ import {
 } from "@/lib/offline-auth";
 
 export const Route = createFileRoute("/auth")({
+  head: () => pageHead("Вход", "Вход сотрудников Gotti Stuff в кассу своего филиала."),
   ssr: false,
   validateSearch: (s: Record<string, unknown>): { next?: string } =>
     typeof s.next === "string" ? { next: s.next } : {},

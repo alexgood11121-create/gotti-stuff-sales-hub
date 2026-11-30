@@ -1,3 +1,4 @@
+import { pageHead } from "@/lib/page-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -19,6 +20,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { voucherPayment, VOUCHER_LIMIT } from "@/lib/payment-totals";
 
 export const Route = createFileRoute("/_authenticated/pos")({
+  head: () => pageHead("Продажи и ваучеры", "Касса Gotti Stuff: товары, оплата и ваучеры сотрудников."),
   ssr: false,
   component: POSPage,
 });

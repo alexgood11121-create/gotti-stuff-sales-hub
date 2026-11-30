@@ -16,6 +16,7 @@ const saleItemSchema = z.object({
 
 const saleSchema = z.object({
   client_uuid: z.string().uuid(),
+  created_at: z.string().datetime().optional(),
   total: z.number().nonnegative(),
   cash_amount: z.number().nonnegative(),
   card_amount: z.number().nonnegative(),
@@ -64,6 +65,7 @@ export const submitSale = async ({ data: raw }: { data: unknown }) => {
     .from("sales")
     .insert({
       client_uuid: data.client_uuid,
+      created_at: data.created_at ?? new Date().toISOString(),
       branch_id,
       cashier_id: user.id,
       total: data.total,

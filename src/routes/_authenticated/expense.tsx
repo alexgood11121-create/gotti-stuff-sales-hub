@@ -1,3 +1,4 @@
+import { pageHead } from "@/lib/page-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -17,6 +18,7 @@ import { cacheOnlineStockMovements, saveStockMovement } from "@/lib/offline-ops"
 import { useOnline } from "@/lib/auth-hooks";
 
 export const Route = createFileRoute("/_authenticated/expense")({
+  head: () => pageHead("Расход", "Учёт расходов и списаний Gotti Stuff."),
   ssr: false,
   component: ExpensePage,
 });

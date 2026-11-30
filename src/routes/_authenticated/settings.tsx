@@ -1,8 +1,10 @@
+import { pageHead } from "@/lib/page-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth-hooks";
 import { Card } from "@/components/ui/card";
 
 export const Route = createFileRoute("/_authenticated/settings")({
+  head: () => pageHead("Настройки", "Настройки аккаунта сотрудника Gotti Stuff."),
   ssr: false,
   component: SettingsPage,
 });

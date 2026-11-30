@@ -1,3 +1,4 @@
+import { pageHead } from "@/lib/page-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -17,6 +18,7 @@ import { toast } from "sonner";
 import { formatUZS } from "@/lib/format";
 
 export const Route = createFileRoute("/_authenticated/admin/shifts")({
+  head: () => pageHead("История смен", "История, расписание и итоги смен Gotti Stuff."),
   ssr: false,
   component: ShiftsPage,
 });

@@ -19,6 +19,7 @@ async function assertAdmin(supabase: any, userId: string) {
 
 const saleSchema = z.object({
   client_uuid: z.string().uuid(),
+  created_at: z.string().datetime().optional(),
   total: z.number().nonnegative(),
   cash_amount: z.number().nonnegative(),
   card_amount: z.number().nonnegative(),
@@ -60,6 +61,7 @@ export const submitSale = createServerFn({ method: "POST" })
       .from("sales")
       .insert({
         client_uuid: data.client_uuid,
+        created_at: data.created_at ?? new Date().toISOString(),
         branch_id,
         cashier_id: userId,
         total: data.total,

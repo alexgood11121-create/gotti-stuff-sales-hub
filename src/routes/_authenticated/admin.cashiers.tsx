@@ -1,3 +1,4 @@
+import { pageHead } from "@/lib/page-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,6 +14,7 @@ import { useAuth } from "@/lib/auth-hooks";
 import { createCashier, deleteCashier } from "@/lib/cashiers.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/cashiers")({
+  head: () => pageHead("Кассиры", "Сотрудники и доступ к кассам Gotti Stuff."),
   ssr: false,
   component: CashiersPage,
 });

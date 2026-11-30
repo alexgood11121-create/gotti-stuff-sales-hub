@@ -1,3 +1,4 @@
+import { pageHead } from "@/lib/page-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -7,6 +8,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGri
 import { useAuth } from "@/lib/auth-hooks";
 
 export const Route = createFileRoute("/_authenticated/reports")({
+  head: () => pageHead("Отчёты", "Отчёты о продажах и расходах Gotti Stuff."),
   ssr: false,
   component: ReportsPage,
 });

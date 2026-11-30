@@ -1,3 +1,4 @@
+import { pageHead } from "@/lib/page-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -11,6 +12,7 @@ import { Plus, Store, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth-hooks";
 
 export const Route = createFileRoute("/_authenticated/admin/branches")({
+  head: () => pageHead("Филиалы", "Управление филиалами Gotti Stuff."),
   ssr: false,
   component: BranchesPage,
 });

@@ -1,3 +1,4 @@
+import { pageHead } from "@/lib/page-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -14,6 +15,7 @@ import { useAuth } from "@/lib/auth-hooks";
 import { refreshCupTypes } from "@/lib/cups";
 
 export const Route = createFileRoute("/_authenticated/products")({
+  head: () => pageHead("Товары", "Каталог, размеры и цены товаров Gotti Stuff."),
   ssr: false,
   component: ProductsPage,
 });

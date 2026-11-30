@@ -1,3 +1,4 @@
+import { pageHead } from "@/lib/page-head";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { listShifts, getShiftDetails } from "@/lib/shifts.functions";
@@ -14,6 +15,7 @@ import { toast } from "sonner";
 
 
 export const Route = createFileRoute("/_authenticated/admin/")({
+  head: () => pageHead("Дашборд", "Выручка, наличные, пластик и смены Gotti Stuff."),
   ssr: false,
   component: AdminDashboard,
 });
