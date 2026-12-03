@@ -12,3 +12,5 @@
 - Keep voucher splitting and shift aggregation in the browser-safe payment-totals module so POS, exports and local/remote summaries share financial rules.
 - Confirm payment after durable local receipt storage and synchronize in the background so network latency never blocks the cashier.
 - Cashier shift controls use the offline-capable client shift service on web and packaged apps so unsent receipts are included at closing.
+- Preserve original receipt timestamps during synchronization and replace pending cache entries atomically with server IDs so offline sales stay in their original shifts and remain visible.
+- Use the shared page-head helper for content route metadata so every screen has a distinct title and social description.
