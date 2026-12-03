@@ -29,7 +29,7 @@ import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { startShift, endShift, getMyOpenShift } from "@/lib/shifts.functions.client";
+import { startShift, endShift, getMyOpenShift } from "@/lib/shift-controls";
 import { formatUZS } from "@/lib/format";
 import { clearOfflineAuth } from "@/lib/offline-auth";
 import { getShiftSummary, type ShiftSummary } from "@/lib/shift-summary";
