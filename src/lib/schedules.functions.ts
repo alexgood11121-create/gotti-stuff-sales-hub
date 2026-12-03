@@ -43,15 +43,15 @@ export const listSchedules = createServerFn({ method: "GET" })
     const pmap = new Map((profs ?? []).map((p: any) => [p.id, p]));
     const bmap = new Map((brs ?? []).map((b: any) => [b.id, b]));
 
-    // Aggregate sales for each schedule window
-    const results = await Promise.all(
-      (rows ?? []).map(async (r) => {
-        const { data: sales } = await supabase
-          .from("sales")
-          .select("total, cash_amount, card_amount")
-          .eq("cashier_id", r.worker_id)
-          .gte("created_at", r.starts_at)
-          .lte("created_at", r.ends_at);
+    const { loadWindowSales, salesInWindow } = await import("@/lib/shift-sales.server");
+    const salesByCashier = await loadWindowSales(supabase, (rows ?? []).map((r) => ({
+      cashierId: r.worker_id, from: r.starts_at, to: r.ends_at,
+    })));
+    // Aggregate the same schedule windows from a shared read.
+    const results = (rows ?? []).map((r) => {
+        const sales = salesInWindow(salesByCashier.get(r.worker_id) ?? [], {
+          cashierId: r.worker_id, from: r.starts_at, to: r.ends_at,
+        });
         const stats = (sales ?? []).reduce(
           (acc, s: any) => {
             acc.count += 1;
@@ -68,8 +68,7 @@ export const listSchedules = createServerFn({ method: "GET" })
           branch: r.branch_id ? bmap.get(r.branch_id) ?? null : null,
           stats,
         };
-      }),
-    );
+      });
     return results;
   });
 

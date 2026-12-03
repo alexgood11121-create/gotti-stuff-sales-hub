@@ -1,8 +1,7 @@
-import * as XLSX from "xlsx";
-
 export type Sheet = { name: string; rows: (string | number)[][] };
 
-export function downloadWorkbook(fileName: string, sheets: Sheet[]) {
+export async function downloadWorkbook(fileName: string, sheets: Sheet[]) {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   for (const s of sheets) {
     const ws = XLSX.utils.aoa_to_sheet(s.rows);

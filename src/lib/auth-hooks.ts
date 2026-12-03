@@ -67,6 +67,10 @@ async function loadAuth(user: User | null) {
 function initAuth() {
   if (initialized || typeof window === "undefined") return;
   initialized = true;
+  // Show a previously authenticated offline session without waiting for token refresh.
+  void getOfflineAuthState().then((offline) => {
+    if (offline && cachedState.loading) emit({ ...offline, loading: false });
+  }).catch(() => {});
   supabase.auth
     .getSession()
     .then(({ data }) => loadAuth(data.session?.user ?? null))
@@ -74,7 +78,8 @@ function initAuth() {
 
   supabase.auth.onAuthStateChange((event, session) => {
     if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") {
-      void loadAuth(session?.user ?? null);
+      // Auth callbacks run under the session lock; defer queries until it is released.
+      setTimeout(() => { void loadAuth(session?.user ?? null); }, 0);
     }
   });
   window.addEventListener("gotti-offline-auth", () => {

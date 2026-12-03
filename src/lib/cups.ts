@@ -174,7 +174,7 @@ export async function computeUsedCups(opts: {
   startedAt: string;
   endedAt?: string | null;
 }): Promise<Record<string, number>> {
-  const sales = await db.sales.toArray();
+  const sales = await db.sales.where("created_at").aboveOrEqual(opts.startedAt).toArray();
   const relevant = sales.filter((s) => {
     if (opts.cashierId && s.cashier_id && s.cashier_id !== opts.cashierId) return false;
     if (s.created_at < opts.startedAt) return false;
@@ -183,8 +183,9 @@ export async function computeUsedCups(opts: {
   });
   if (!relevant.length) return {};
   const ids = new Set(relevant.map((s) => s.id));
-  const items = await db.saleItems.toArray();
-  const products = await db.products.toArray();
+  const items = await db.saleItems.where("sale_id").anyOf([...ids]).toArray();
+  const productIds = [...new Set(items.flatMap((item) => item.product_id ? [item.product_id] : []))];
+  const products = await db.products.where("id").anyOf(productIds).toArray();
   const byId = new Map(products.map((p) => [p.id, p]));
   const used: Record<string, number> = {};
   for (const it of items) {

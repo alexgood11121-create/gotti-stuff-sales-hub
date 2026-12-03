@@ -126,16 +126,17 @@ export const listShifts = createServerFn({ method: "GET" })
     const pmap = new Map((profs ?? []).map((p: any) => [p.id, p]));
     const bmap = new Map((brs ?? []).map((b: any) => [b.id, b]));
 
-    // Totals per shift
+    const { loadWindowSales, salesInWindow } = await import("@/lib/shift-sales.server");
+    const now = new Date().toISOString();
+    const salesByCashier = await loadWindowSales(supabase, (rows ?? []).map((r) => ({
+      cashierId: r.cashier_id, from: r.started_at, to: r.ended_at ?? now,
+    })));
+    // Totals per shift, without one sequential request for every shift.
     const results: any[] = [];
     for (const r of rows ?? []) {
-      const endBound = r.ended_at ?? new Date().toISOString();
-      const { data: sales } = await supabase
-        .from("sales")
-        .select("total, cash_amount, card_amount, payment_method")
-        .eq("cashier_id", r.cashier_id)
-        .gte("created_at", r.started_at)
-        .lte("created_at", endBound);
+      const sales = salesInWindow(salesByCashier.get(r.cashier_id) ?? [], {
+        cashierId: r.cashier_id, from: r.started_at, to: r.ended_at ?? now,
+      });
       const stats = (sales ?? []).reduce(
         (acc, s: any) => {
           acc.total += Number(s.total ?? 0);

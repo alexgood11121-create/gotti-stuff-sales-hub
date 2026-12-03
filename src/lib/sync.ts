@@ -132,8 +132,10 @@ export function startAutoSync(intervalMs = 15000) {
   const id = window.setInterval(tick, intervalMs);
   const online = () => tick();
   window.addEventListener("online", online);
-  tick();
+  // Let the cashier's screen load before starting nonessential history refreshes.
+  const initial = window.setTimeout(tick, 2000);
   return () => {
+    window.clearTimeout(initial);
     window.clearInterval(id);
     window.removeEventListener("online", online);
   };

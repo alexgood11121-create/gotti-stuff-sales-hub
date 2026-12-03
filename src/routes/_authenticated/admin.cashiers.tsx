@@ -27,15 +27,17 @@ function CashiersPage() {
 
   async function load() {
     // Только кассиры (join user_roles)
-    const { data: roles } = await supabase.from("user_roles").select("user_id").eq("role", "cashier");
+    const [{ data: roles }, { data: br }] = await Promise.all([
+      supabase.from("user_roles").select("user_id").eq("role", "cashier"),
+      supabase.from("branches").select("*").order("name"),
+    ]);
+    setBranches(br ?? []);
     const ids = (roles ?? []).map((r) => r.user_id);
     if (ids.length === 0) { setItems([]); }
     else {
       const { data: profs } = await supabase.from("profiles").select("id,nickname,email,branch_id,branches(name)").in("id", ids);
       setItems(profs ?? []);
     }
-    const { data: br } = await supabase.from("branches").select("*").order("name");
-    setBranches(br ?? []);
   }
   useEffect(() => { load(); }, []);
 

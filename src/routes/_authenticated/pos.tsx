@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { db, type CachedProduct, type CachedCategory } from "@/lib/db";
 import { useLiveQuery } from "dexie-react-hooks";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuth, useOnline } from "@/lib/auth-hooks";
 import { queueSaleOffline, syncPendingSales } from "@/lib/sync";
 import { formatUZS } from "@/lib/format";
@@ -37,6 +38,7 @@ interface CartLine {
 
 function POSPage() {
   const { user, profile } = useAuth();
+  const queryClient = useQueryClient();
   const online = useOnline();
   const [search, setSearch] = useState("");
   const [cat, setCat] = useState<string | "all">("all");
@@ -48,26 +50,27 @@ function POSPage() {
 
   // Кэш каталога
   useEffect(() => {
-    if (!online) return;
-    (async () => {
-      const [{ data: prods }, { data: cats }] = await Promise.all([
+    if (!online || !user) return;
+    void queryClient.fetchQuery({
+      queryKey: ["pos-catalog", user.id],
+      staleTime: 60_000,
+      queryFn: async () => {
+      const [{ data: prods, error: productsError }, { data: cats, error: categoriesError }] = await Promise.all([
         supabase.from("products").select("*").eq("is_active", true),
         supabase.from("categories").select("*"),
       ]);
-      if (prods) {
-        await db.transaction("rw", db.products, async () => {
-          await db.products.clear();
-          await db.products.bulkPut(prods as any);
-        });
-      }
-      if (cats) {
-        await db.transaction("rw", db.categories, async () => {
-          await db.categories.clear();
-          await db.categories.bulkPut(cats as any);
-        });
-      }
-    })();
-  }, [online]);
+      if (productsError) throw productsError;
+      if (categoriesError) throw categoriesError;
+      await db.transaction("rw", db.products, db.categories, async () => {
+        await db.products.clear();
+        await db.products.bulkPut((prods ?? []) as unknown as CachedProduct[]);
+        await db.categories.clear();
+        await db.categories.bulkPut((cats ?? []) as CachedCategory[]);
+      });
+      return true;
+      },
+    }).catch(() => toast.error("Не удалось обновить товары — сохранённые товары доступны"));
+  }, [online, user?.id, queryClient]);
 
   const products = useLiveQuery(() => db.products.toArray(), [], [] as CachedProduct[]);
   const categories = useLiveQuery(() => db.categories.toArray(), [], [] as CachedCategory[]);

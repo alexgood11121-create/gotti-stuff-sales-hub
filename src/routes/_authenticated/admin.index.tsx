@@ -1,8 +1,8 @@
 import { pageHead } from "@/lib/page-head";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listShifts, getShiftDetails } from "@/lib/shifts.functions";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { formatUZS } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -45,6 +45,9 @@ function readCache(key: string): any {
 }
 
 function AdminDashboard() {
+  const queryClient = useQueryClient();
+  const [exporting, setExporting] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(50);
   const [selected, setSelected] = useState<string | null>(null);
   const [period, setPeriod] = useState<string>("today");
   const [payFilter, setPayFilter] = useState<PayFilter>("all");
@@ -61,12 +64,15 @@ function AdminDashboard() {
     retry: 5,
     retryDelay: (n) => Math.min(800 * (n + 1), 4000),
     refetchInterval: 60000,
-    staleTime: 20000,
+    staleTime: 60000,
   });
 
   const detailsQ = useQuery({
     queryKey: ["admin-shift-details", selected],
-    queryFn: () => getShiftDetails({ data: { id: selected! } }),
+    queryFn: () => {
+      if (!selected) throw new Error("Выберите смену");
+      return getShiftDetails({ data: { id: selected } });
+    },
     enabled: !!selected,
   });
 
@@ -74,7 +80,7 @@ function AdminDashboard() {
   const salesQ = useQuery({
     queryKey: ["admin-sales", period],
     refetchInterval: 60000,
-    staleTime: 20000,
+    staleTime: 60000,
     placeholderData: () => readCache(`admin-sales-cache-${period}`),
     retry: 5,
     retryDelay: (n) => Math.min(800 * (n + 1), 4000),
@@ -82,7 +88,7 @@ function AdminDashboard() {
       const from = periodStart(period).toISOString();
       const { data, error } = await supabase
         .from("sales")
-        .select("id, created_at, total, cash_amount, card_amount, debt_amount, debtor_name, debt_paid, payment_method, cashier_id, branch_id, branches(name), sale_items(product_name, variant_size, qty, unit_price, total)")
+        .select("id, created_at, total, cash_amount, card_amount, debt_amount, debtor_name, debt_paid, payment_method, cashier_id, branch_id, branches(name)")
         .gte("created_at", from)
         .order("created_at", { ascending: false });
       if (error) throw new Error(error.message);
@@ -144,7 +150,47 @@ function AdminDashboard() {
   const shiftLabel = (s: any) =>
     `${s.cashier?.nickname ?? s.cashier?.email ?? "—"} · ${new Date(s.started_at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}${s.ended_at ? "" : " (открыта)"}`;
 
-  function exportPdf() {
+  useEffect(() => { setVisibleCount(50); }, [period, payFilter, shiftFilter]);
+
+  async function loadReportSales() {
+    const ids = sales.map((sale: any) => sale.id as string);
+    const items = await queryClient.fetchQuery({
+      queryKey: ["admin-export-items", ids],
+      staleTime: 60_000,
+      queryFn: async () => {
+        const rows: any[] = [];
+        for (let offset = 0; offset < ids.length; offset += 100) {
+          const { data, error } = await supabase.from("sale_items")
+            .select("sale_id,product_name,variant_size,qty,unit_price,total")
+            .in("sale_id", ids.slice(offset, offset + 100));
+          if (error) throw error;
+          rows.push(...(data ?? []));
+        }
+        return rows;
+      },
+    });
+    const bySale = new Map<string, any[]>();
+    for (const item of items) {
+      const group = bySale.get(item.sale_id) ?? [];
+      group.push(item);
+      bySale.set(item.sale_id, group);
+    }
+    return sales.map((sale: any) => ({ ...sale, sale_items: bySale.get(sale.id) ?? [] }));
+  }
+
+  async function runExport(format: "pdf" | "excel") {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const reportSales = await loadReportSales();
+      if (format === "pdf") exportPdf(reportSales);
+      else await exportExcel(reportSales);
+    } catch {
+      toast.error("Не удалось загрузить отчёт — попробуйте ещё раз при наличии интернета");
+    } finally { setExporting(false); }
+  }
+
+  function exportPdf(sales: any[]) {
     const label = PERIODS.find((p) => p.key === period)?.label ?? period;
     printReportPdf(
       "Gotti Stuff — отчёт по кассе",
@@ -197,7 +243,7 @@ function AdminDashboard() {
   }
 
 
-  function exportExcel() {
+  async function exportExcel(sales: any[]) {
     if (!sales.length) {
       toast.error("Нет продаж за выбранный период");
       return;
@@ -233,7 +279,7 @@ function AdminDashboard() {
       byCashier.set(s.cashier_name, cur);
     }
 
-    downloadWorkbook(`gotti-stuff-kassa-${period}-${new Date().toISOString().slice(0, 10)}.xlsx`, [
+    await downloadWorkbook(`gotti-stuff-kassa-${period}-${new Date().toISOString().slice(0, 10)}.xlsx`, [
       {
         name: "Касса",
         rows: [
@@ -286,10 +332,10 @@ function AdminDashboard() {
             <p className="text-sm text-muted-foreground">Касса, смены и продажи</p>
           </div>
           <div className="flex shrink-0 gap-2">
-            <Button onClick={exportPdf} variant="outline" className="shrink-0">
+            <Button onClick={() => void runExport("pdf")} disabled={exporting} variant="outline" className="shrink-0">
               <FileText className="w-4 h-4 mr-2" />PDF
             </Button>
-            <Button onClick={exportExcel} className="shrink-0">
+            <Button onClick={() => void runExport("excel")} disabled={exporting} className="shrink-0">
               <Download className="w-4 h-4 mr-2" />Excel
             </Button>
           </div>
@@ -388,7 +434,7 @@ function AdminDashboard() {
             <div className="text-sm text-muted-foreground">Продаж нет</div>
           ) : (
             <div className="border border-border rounded-lg divide-y divide-border max-h-[420px] overflow-y-auto">
-              {filteredSales.map((s: any) => (
+              {filteredSales.slice(0, visibleCount).map((s: any) => (
                 <div key={s.id} className="p-3 flex items-center gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="font-medium truncate">
@@ -424,6 +470,11 @@ function AdminDashboard() {
                   <div className="font-bold shrink-0">{formatUZS(s.total)}</div>
                 </div>
               ))}
+              {visibleCount < filteredSales.length && (
+                <Button variant="ghost" className="w-full" onClick={() => setVisibleCount((count) => count + 50)}>
+                  Показать ещё
+                </Button>
+              )}
             </div>
           )}
         </section>

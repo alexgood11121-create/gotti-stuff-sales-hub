@@ -145,9 +145,11 @@ function IssueTab() {
 
   useEffect(() => {
     (async () => {
-      const all = await listAllCupTypes();
+      const [all, { data }] = await Promise.all([
+        listAllCupTypes(),
+        supabase.from("profiles").select("id,nickname,email,branch_id").order("nickname"),
+      ]);
       setTypes(all.filter((c) => c.is_active));
-      const { data } = await supabase.from("profiles").select("id,nickname,email,branch_id").order("nickname");
       setCashiers(data ?? []);
     })();
   }, []);
