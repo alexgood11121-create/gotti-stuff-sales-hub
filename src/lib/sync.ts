@@ -117,8 +117,8 @@ export async function syncEverything(): Promise<{ synced: number; failed: number
   ]);
   if (sales.synced > 0 || Date.now() - lastCacheRefresh >= 60_000) {
     lastCacheRefresh = Date.now();
-    void syncReceiptsCache();
-    void refreshCupTypes();
+    void syncReceiptsCache({ force: sales.synced > 0 }).catch(() => {});
+    void refreshCupTypes().catch(() => {});
   }
   return {
     synced: sales.synced + movements.synced + shifts.synced + cups.synced,

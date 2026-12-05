@@ -36,8 +36,8 @@ function IncomePage() {
   );
 
   async function load() {
+    setProducts(await db.products.orderBy("name").toArray());
     if (!online) {
-      setProducts(await db.products.orderBy("name").toArray());
       return;
     }
     try {

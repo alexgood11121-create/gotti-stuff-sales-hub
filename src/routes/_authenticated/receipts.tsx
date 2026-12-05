@@ -101,7 +101,7 @@ function ReceiptsPage() {
         onClose={() => setOpenId(null)}
         canEdit={role === "admin" && online}
         onChanged={() => {
-          if (user) void syncReceiptsCache({ userId: user.id, role });
+          if (user) void syncReceiptsCache({ userId: user.id, role, force: true });
         }}
       />
     </div>

@@ -51,14 +51,17 @@ export async function markSaleCacheSynced(clientUuid: string, serverId: string) 
 }
 
 let syncing = false;
+const refreshedAt = new Map<string, number>();
 
-export async function syncReceiptsCache(opts: { userId?: string | null; role?: string | null } = {}) {
+export async function syncReceiptsCache(opts: { userId?: string | null; role?: string | null; force?: boolean } = {}) {
   if (syncing) return;
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
   syncing = true;
   try {
     const { data: session } = await supabase.auth.getSession();
     if (!session.session?.user) return;
+    const scope = `${session.session.user.id}:${opts.role ?? "all"}:${opts.userId ?? "all"}`;
+    if (!opts.force && Date.now() - (refreshedAt.get(scope) ?? 0) < 60_000) return;
 
     let q = supabase
       .from("sales")
@@ -128,6 +131,7 @@ export async function syncReceiptsCache(opts: { userId?: string | null; role?: s
       await db.sales.bulkPut(rows);
       await db.saleItems.bulkPut(itemRows);
     });
+    refreshedAt.set(scope, Date.now());
   } catch {
     // офлайн — просто оставляем кэш как есть
   } finally {

@@ -25,8 +25,9 @@ export async function loadWindowSales(client: SupabaseClient<Database>, windows:
       .order("created_at").order("id").range(offset, offset + 999);
     if (error) throw new Error("Не удалось загрузить продажи смен");
     for (const sale of data ?? []) {
+      if (!sale.cashier_id) continue;
       const rows = byCashier.get(sale.cashier_id) ?? [];
-      rows.push(sale);
+      rows.push({ ...sale, cashier_id: sale.cashier_id });
       byCashier.set(sale.cashier_id, rows);
     }
     if (!data || data.length < 1000) break;

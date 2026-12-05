@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CupSoda, RefreshCw } from "lucide-react";
 import { useAuth } from "@/lib/auth-hooks";
-import { getMyOpenShift } from "@/lib/shifts.functions";
+import { getMyOpenShift } from "@/lib/shift-controls";
+import { db } from "@/lib/db";
 import { buildCupRows, refreshCupTypes, refreshShiftCups, saveCountedCups, type CupUsageRow } from "@/lib/cups";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -26,9 +27,16 @@ function CupsPage() {
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    await refreshCupTypes();
+    const cachedShift = user ? await db.shifts.where("cashier_id").equals(user.id).filter((s) => !s.ended_at).first() : null;
+    const cachedRows = await buildCupRows({ shiftId: cachedShift?.id ?? null, cashierId: user?.id ?? null, startedAt: cachedShift?.started_at ?? null });
+    setRows(cachedRows);
+    setShift(cachedShift ? { id: cachedShift.id, started_at: cachedShift.started_at } : null);
+    setLoading(false);
     let s: any = null;
-    try { s = await getMyOpenShift(); } catch { /* админ или нет смены */ }
+    try {
+      const [, freshShift] = await Promise.all([refreshCupTypes(), getMyOpenShift()]);
+      s = freshShift;
+    } catch { s = cachedShift; }
     if (s?.id) await refreshShiftCups(s.id);
     setShift(s ? { id: s.id, started_at: s.started_at } : null);
     const list = await buildCupRows({
