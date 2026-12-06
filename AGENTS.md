@@ -18,3 +18,4 @@
 - Deduplicate POS catalog refreshes with a user-scoped QueryClient cache while rendering IndexedDB data immediately, so navigation does not refetch the same catalog.
 - Load spreadsheet code and dashboard receipt items only when exporting, so reports do not block the initial dashboard.
 - Use the server-only paginated window-sales reader for shift and schedule lists; it batches reads without changing time-window assignment or financial aggregation.
+- Android releases must verify the signed release APK before publishing; never substitute debug or unsigned packages, so updates preserve installation identity.
